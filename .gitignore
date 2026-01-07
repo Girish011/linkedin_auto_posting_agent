@@ -30,7 +30,7 @@ ENV/
 .venv
 
 # Poetry
-poetry.lock
+# poetry.lock - Keep this file for reproducible builds
 
 # IDEs
 .vscode/
