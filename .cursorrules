@@ -1,0 +1,672 @@
+# Cursor AI Agent Rules - LinkedIn Autonomous Posting Agent
+
+## Project Overview
+Building an enterprise-grade autonomous agent system that discovers tech news/papers, analyzes them, generates LinkedIn posts, and publishes with human approval. System runs 24/7 in background.
+
+## Core Architecture Principles
+
+### 1. Agent-Based Architecture
+- Use LangGraph for orchestration and state management
+- Each agent has single responsibility (Discovery, Analysis, Generation, Publishing)
+- Agents communicate through shared state and message passing
+- All agents must be idempotent and resumable
+
+### 2. State Management
+- PostgreSQL for persistent state storage
+- Redis for caching and job queues
+- All state transitions must be logged
+- Implement checkpointing every 5 minutes
+- State must survive system restarts
+
+### 3. Error Handling & Reliability
+- Wrap ALL external API calls in try-except with exponential backoff
+- Implement circuit breakers for failing services
+- Log all errors with full context (timestamp, agent, state, stack trace)
+- Dead letter queue for failed tasks after 3 retries
+- Graceful degradation - system continues with reduced functionality
+
+## Technology Stack
+
+### Required Technologies
+- **Python 3.11+** - All backend code
+- **LangGraph** - Agent orchestration
+- **FastAPI** - REST API for approval interface
+- **React + TypeScript** - Frontend approval UI
+- **PostgreSQL** - Primary database
+- **Redis** - Caching and job queue
+- **Celery** - Background task execution
+- **Docker** - Containerization
+- **Poetry** - Dependency management
+
+### AI/LLM Integration
+- **Primary LLM**: Claude Sonnet 4.5 via Anthropic API
+- **Fallback LLM**: GPT-4 via OpenAI API
+- Always handle rate limits and token limits
+- Implement token counting before API calls
+- Cache LLM responses for 24 hours when appropriate
+
+## Code Style & Standards
+
+### Python Code Style
+```python
+# Use type hints everywhere
+def process_content(content: str, source_id: int) -> DraftPost:
+    """Process content and generate draft.
+    
+    Args:
+        content: Raw content text
+        source_id: ID of content source
+        
+    Returns:
+        Generated draft post
+        
+    Raises:
+        ProcessingError: If content cannot be processed
+    """
+    pass
+
+# Use dataclasses for data models
+from dataclasses import dataclass
+from datetime import datetime
+
+@dataclass
+class ContentItem:
+    id: int
+    title: str
+    url: str
+    content: str
+    discovered_at: datetime
+    relevance_score: float
+```
+
+### Naming Conventions
+- **Files**: snake_case (e.g., `content_discovery_agent.py`)
+- **Classes**: PascalCase (e.g., `ContentDiscoveryAgent`)
+- **Functions/Variables**: snake_case (e.g., `fetch_arxiv_papers`)
+- **Constants**: UPPER_SNAKE_CASE (e.g., `MAX_RETRIES = 3`)
+- **Private methods**: _leading_underscore (e.g., `_parse_response`)
+
+### Error Handling Pattern
+```python
+from typing import Optional
+import logging
+
+logger = logging.getLogger(__name__)
+
+class RetryableError(Exception):
+    """Error that should trigger retry logic"""
+    pass
+
+class FatalError(Exception):
+    """Error that should stop processing"""
+    pass
+
+async def fetch_with_retry(url: str, max_retries: int = 3) -> Optional[dict]:
+    """Fetch URL with exponential backoff retry."""
+    for attempt in range(max_retries):
+        try:
+            response = await http_client.get(url)
+            response.raise_for_status()
+            return response.json()
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code >= 500:
+                # Server error - retry
+                wait_time = 2 ** attempt
+                logger.warning(f"Retry {attempt+1}/{max_retries} after {wait_time}s")
+                await asyncio.sleep(wait_time)
+            else:
+                # Client error - don't retry
+                logger.error(f"Client error: {e}")
+                raise FatalError(f"HTTP {e.response.status_code}")
+        except Exception as e:
+            logger.error(f"Unexpected error: {e}", exc_info=True)
+            raise FatalError(str(e))
+    
+    return None  # All retries exhausted
+```
+
+## Project Structure
+
+```
+linkedin-agent/
+├── .cursorrules                 # This file
+├── tasks.md                     # Implementation tasks
+├── README.md                    # Project documentation
+├── docker-compose.yml           # Local development setup
+├── pyproject.toml              # Poetry dependencies
+├── .env.example                # Environment variables template
+│
+├── src/
+│   ├── __init__.py
+│   ├── config.py               # Configuration management
+│   ├── main.py                 # Application entry point
+│   │
+│   ├── agents/                 # LangGraph agents
+│   │   ├── __init__.py
+│   │   ├── base_agent.py       # Base agent class
+│   │   ├── discovery_agent.py  # Content discovery
+│   │   ├── analysis_agent.py   # Content analysis
+│   │   ├── generation_agent.py # Post generation
+│   │   ├── publishing_agent.py # LinkedIn publishing
+│   │   └── learning_agent.py   # Feedback learning
+│   │
+│   ├── orchestration/          # LangGraph workflows
+│   │   ├── __init__.py
+│   │   ├── graph.py            # Main workflow graph
+│   │   ├── state.py            # Shared state definitions
+│   │   └── nodes.py            # Graph nodes
+│   │
+│   ├── integrations/           # External API integrations
+│   │   ├── __init__.py
+│   │   ├── arxiv.py            # ArXiv API
+│   │   ├── hackernews.py       # Hacker News API
+│   │   ├── linkedin.py         # LinkedIn API
+│   │   └── llm.py              # LLM API wrappers
+│   │
+│   ├── models/                 # Data models
+│   │   ├── __init__.py
+│   │   ├── content.py          # Content models
+│   │   ├── draft.py            # Draft post models
+│   │   └── published.py        # Published post models
+│   │
+│   ├── database/               # Database layer
+│   │   ├── __init__.py
+│   │   ├── base.py             # SQLAlchemy base
+│   │   ├── repositories.py     # Data access layer
+│   │   └── migrations/         # Alembic migrations
+│   │
+│   ├── api/                    # FastAPI REST API
+│   │   ├── __init__.py
+│   │   ├── app.py              # FastAPI app
+│   │   ├── routes/             # API routes
+│   │   │   ├── drafts.py       # Draft management
+│   │   │   ├── content.py      # Content endpoints
+│   │   │   └── analytics.py    # Analytics endpoints
+│   │   └── schemas/            # Pydantic schemas
+│   │
+│   ├── workers/                # Background workers
+│   │   ├── __init__.py
+│   │   ├── celery_app.py       # Celery configuration
+│   │   └── tasks.py            # Celery tasks
+│   │
+│   └── utils/                  # Utility functions
+│       ├── __init__.py
+│       ├── logging.py          # Logging setup
+│       ├── retry.py            # Retry utilities
+│       └── validators.py       # Input validation
+│
+├── frontend/                   # React approval UI
+│   ├── package.json
+│   ├── tsconfig.json
+│   ├── src/
+│   │   ├── App.tsx
+│   │   ├── components/
+│   │   ├── pages/
+│   │   └── api/
+│   └── public/
+│
+├── tests/                      # Test suite
+│   ├── unit/
+│   ├── integration/
+│   └── e2e/
+│
+├── scripts/                    # Utility scripts
+│   ├── setup_db.py
+│   └── seed_data.py
+│
+└── infrastructure/             # Deployment configs
+    ├── kubernetes/
+    └── terraform/
+```
+
+## Database Schema Design
+
+### Use SQLAlchemy ORM with Alembic migrations
+```python
+from sqlalchemy import Column, Integer, String, DateTime, Float, Text, ForeignKey, Enum
+from sqlalchemy.orm import relationship
+from datetime import datetime
+import enum
+
+class ContentStatus(enum.Enum):
+    DISCOVERED = "discovered"
+    ANALYZING = "analyzing"
+    ANALYZED = "analyzed"
+    GENERATING = "generating"
+    GENERATED = "generated"
+    FAILED = "failed"
+
+class ContentSource(Base):
+    __tablename__ = "content_sources"
+    
+    id = Column(Integer, primary_key=True)
+    name = Column(String(255), unique=True, nullable=False)
+    type = Column(String(50), nullable=False)  # arxiv, hackernews, blog
+    url = Column(String(500), nullable=False)
+    last_checked = Column(DateTime)
+    active = Column(Boolean, default=True)
+    config = Column(JSON)  # Source-specific configuration
+    
+    discovered_content = relationship("DiscoveredContent", back_populates="source")
+
+class DiscoveredContent(Base):
+    __tablename__ = "discovered_content"
+    
+    id = Column(Integer, primary_key=True)
+    source_id = Column(Integer, ForeignKey("content_sources.id"))
+    title = Column(String(500), nullable=False)
+    url = Column(String(1000), unique=True, nullable=False)
+    content = Column(Text)
+    summary = Column(Text)
+    published_date = Column(DateTime)
+    discovered_date = Column(DateTime, default=datetime.utcnow)
+    relevance_score = Column(Float)
+    status = Column(Enum(ContentStatus), default=ContentStatus.DISCOVERED)
+    
+    source = relationship("ContentSource", back_populates="discovered_content")
+    drafts = relationship("DraftPost", back_populates="content")
+```
+
+## API Integration Standards
+
+### LinkedIn API Integration
+```python
+import httpx
+from typing import Optional
+import os
+
+class LinkedInClient:
+    """LinkedIn API client with rate limiting and error handling."""
+    
+    BASE_URL = "https://api.linkedin.com/v2"
+    
+    def __init__(self):
+        self.access_token = os.getenv("LINKEDIN_ACCESS_TOKEN")
+        self.client = httpx.AsyncClient(
+            headers={
+                "Authorization": f"Bearer {self.access_token}",
+                "Content-Type": "application/json",
+                "X-Restli-Protocol-Version": "2.0.0"
+            },
+            timeout=30.0
+        )
+    
+    async def create_post(self, text: str, url: Optional[str] = None) -> dict:
+        """Create a LinkedIn post.
+        
+        Args:
+            text: Post content
+            url: Optional URL to share
+            
+        Returns:
+            API response with post ID
+            
+        Raises:
+            LinkedInAPIError: If post creation fails
+        """
+        payload = {
+            "author": f"urn:li:person:{self.get_user_id()}",
+            "lifecycleState": "PUBLISHED",
+            "specificContent": {
+                "com.linkedin.ugc.ShareContent": {
+                    "shareCommentary": {"text": text},
+                    "shareMediaCategory": "ARTICLE" if url else "NONE"
+                }
+            },
+            "visibility": {"com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC"}
+        }
+        
+        if url:
+            payload["specificContent"]["com.linkedin.ugc.ShareContent"]["media"] = [{
+                "status": "READY",
+                "originalUrl": url
+            }]
+        
+        response = await self.client.post(
+            f"{self.BASE_URL}/ugcPosts",
+            json=payload
+        )
+        
+        if response.status_code == 429:
+            raise RateLimitError("LinkedIn rate limit exceeded")
+        
+        response.raise_for_status()
+        return response.json()
+```
+
+## LangGraph Agent Pattern
+
+### Standard Agent Structure
+```python
+from langgraph.graph import StateGraph, END
+from typing import TypedDict, Annotated
+import operator
+
+class AgentState(TypedDict):
+    """Shared state across all agents."""
+    content_id: int
+    content_text: str
+    analysis: dict
+    draft: Optional[str]
+    error: Optional[str]
+    retry_count: int
+    status: str
+
+def create_agent_graph() -> StateGraph:
+    """Create the main agent workflow graph."""
+    
+    workflow = StateGraph(AgentState)
+    
+    # Add nodes
+    workflow.add_node("discover", discovery_node)
+    workflow.add_node("analyze", analysis_node)
+    workflow.add_node("generate", generation_node)
+    workflow.add_node("await_approval", approval_node)
+    workflow.add_node("publish", publishing_node)
+    
+    # Add edges
+    workflow.add_edge("discover", "analyze")
+    workflow.add_edge("analyze", "generate")
+    workflow.add_edge("generate", "await_approval")
+    workflow.add_conditional_edges(
+        "await_approval",
+        should_publish,
+        {
+            "publish": "publish",
+            "reject": END,
+            "edit": "generate"
+        }
+    )
+    workflow.add_edge("publish", END)
+    
+    workflow.set_entry_point("discover")
+    
+    return workflow.compile()
+
+async def discovery_node(state: AgentState) -> AgentState:
+    """Discover new content from sources."""
+    try:
+        # Implementation here
+        logger.info(f"Discovering content...")
+        return {**state, "status": "discovered"}
+    except Exception as e:
+        logger.error(f"Discovery failed: {e}")
+        return {**state, "error": str(e), "status": "failed"}
+```
+
+## Logging Standards
+
+### Structured Logging Configuration
+```python
+import logging
+import sys
+from pythonjsonlogger import jsonlogger
+
+def setup_logging():
+    """Configure structured JSON logging."""
+    
+    logger = logging.getLogger()
+    logger.setLevel(logging.INFO)
+    
+    handler = logging.StreamHandler(sys.stdout)
+    formatter = jsonlogger.JsonFormatter(
+        '%(timestamp)s %(level)s %(name)s %(message)s',
+        rename_fields={"levelname": "level", "asctime": "timestamp"}
+    )
+    handler.setFormatter(formatter)
+    logger.addHandler(handler)
+    
+    return logger
+
+# Usage in agents
+logger = logging.getLogger(__name__)
+logger.info(
+    "Content discovered",
+    extra={
+        "content_id": content.id,
+        "source": content.source.name,
+        "relevance_score": content.relevance_score
+    }
+)
+```
+
+## Testing Requirements
+
+### Unit Tests
+- Every agent must have unit tests with mocked dependencies
+- Minimum 80% code coverage
+- Use pytest with async support
+```python
+import pytest
+from unittest.mock import AsyncMock, patch
+
+@pytest.mark.asyncio
+async def test_discovery_agent_fetches_arxiv():
+    """Test that discovery agent correctly fetches from ArXiv."""
+    
+    mock_response = [
+        {"title": "Test Paper", "url": "http://arxiv.org/123"}
+    ]
+    
+    with patch("src.integrations.arxiv.fetch_papers", 
+               new_callable=AsyncMock, 
+               return_value=mock_response):
+        
+        agent = DiscoveryAgent()
+        result = await agent.discover()
+        
+        assert len(result) == 1
+        assert result[0]["title"] == "Test Paper"
+```
+
+### Integration Tests
+- Test agent workflows end-to-end with test database
+- Test API integrations with mocked external services
+- Test state persistence and recovery
+
+## Environment Configuration
+
+### Required Environment Variables
+```bash
+# Database
+DATABASE_URL=postgresql://user:password@localhost:5432/linkedin_agent
+REDIS_URL=redis://localhost:6379/0
+
+# APIs
+ANTHROPIC_API_KEY=sk-ant-xxx
+OPENAI_API_KEY=sk-xxx
+LINKEDIN_ACCESS_TOKEN=xxx
+
+# LinkedIn OAuth
+LINKEDIN_CLIENT_ID=xxx
+LINKEDIN_CLIENT_SECRET=xxx
+
+# Application
+LOG_LEVEL=INFO
+ENVIRONMENT=development
+MAX_DRAFTS_PER_DAY=20
+DISCOVERY_INTERVAL_HOURS=6
+
+# Feature Flags
+ENABLE_AUTO_PUBLISH=false
+ENABLE_LEARNING_AGENT=true
+```
+
+## Performance Requirements
+
+### API Response Times
+- Discovery agent: Complete in <5 minutes
+- Analysis agent: Complete in <2 minutes per item
+- Generation agent: Complete in <1 minute per draft
+- Approval UI: Load in <2 seconds
+- Publishing agent: Complete in <30 seconds
+
+### Resource Limits
+- Maximum 10 concurrent LLM API calls
+- Token usage: <100K tokens per day
+- Database connections: Pool of 20
+- Redis cache: 1GB limit
+
+## Security Requirements
+
+### API Keys & Secrets
+- NEVER commit secrets to git
+- Use environment variables for all secrets
+- Rotate API keys monthly
+- Use least-privilege access for database users
+
+### Data Privacy
+- Encrypt sensitive data at rest
+- Use HTTPS for all external communications
+- Log sanitization - never log secrets or PII
+- Audit trail for all published content
+
+## Monitoring & Observability
+
+### Required Metrics
+```python
+from prometheus_client import Counter, Histogram, Gauge
+
+content_discovered = Counter(
+    'content_discovered_total',
+    'Total content items discovered',
+    ['source']
+)
+
+draft_generation_duration = Histogram(
+    'draft_generation_seconds',
+    'Time to generate draft',
+    buckets=[0.5, 1, 2, 5, 10]
+)
+
+pending_drafts = Gauge(
+    'pending_drafts_count',
+    'Number of drafts awaiting approval'
+)
+```
+
+### Health Checks
+```python
+from fastapi import FastAPI
+
+@app.get("/health")
+async def health_check():
+    """Health check endpoint for Kubernetes."""
+    checks = {
+        "database": await check_database(),
+        "redis": await check_redis(),
+        "linkedin_api": await check_linkedin_api()
+    }
+    
+    status = "healthy" if all(checks.values()) else "unhealthy"
+    return {"status": status, "checks": checks}
+```
+
+## Development Workflow
+
+### Branch Strategy
+- `main` - Production-ready code
+- `develop` - Integration branch
+- `feature/*` - Feature branches
+- `fix/*` - Bug fix branches
+
+### Commit Messages
+```
+feat: Add ArXiv integration for content discovery
+fix: Handle rate limit errors in LinkedIn API
+docs: Update README with setup instructions
+test: Add unit tests for analysis agent
+refactor: Simplify state management in orchestration
+```
+
+### Code Review Checklist
+- [ ] All tests pass
+- [ ] Code coverage >80%
+- [ ] Type hints on all functions
+- [ ] Error handling implemented
+- [ ] Logging added
+- [ ] Documentation updated
+- [ ] No secrets committed
+- [ ] Performance tested
+
+## Deployment
+
+### Docker Configuration
+```dockerfile
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    postgresql-client \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Python dependencies
+COPY pyproject.toml poetry.lock ./
+RUN pip install poetry && poetry install --no-dev
+
+# Copy application
+COPY src/ ./src/
+
+# Run application
+CMD ["poetry", "run", "python", "-m", "src.main"]
+```
+
+### Kubernetes Deployment
+- Use Horizontal Pod Autoscaler (HPA) for API pods
+- Configure liveness and readiness probes
+- Use ConfigMaps for non-sensitive configuration
+- Use Secrets for sensitive data
+- Set resource requests and limits
+
+## Common Pitfalls to Avoid
+
+1. **Don't**: Make blocking calls in async functions
+   **Do**: Use async/await consistently
+
+2. **Don't**: Store state in memory (it's lost on restart)
+   **Do**: Persist all state to database
+
+3. **Don't**: Ignore rate limits
+   **Do**: Implement exponential backoff and respect headers
+
+4. **Don't**: Write generic error messages
+   **Do**: Include context (agent, state, input) in errors
+
+5. **Don't**: Deploy without health checks
+   **Do**: Implement comprehensive health and readiness checks
+
+6. **Don't**: Hard-code configuration
+   **Do**: Use environment variables and config files
+
+7. **Don't**: Forget about token limits
+   **Do**: Count tokens before API calls, implement truncation
+
+8. **Don't**: Skip input validation
+   **Do**: Validate all external inputs (APIs, user input)
+
+## AI Agent Instructions
+
+When implementing this project:
+
+1. **Start with infrastructure**: Database schema, models, base classes
+2. **Build agents incrementally**: One agent at a time with tests
+3. **Integrate early**: Connect agents through LangGraph workflow ASAP
+4. **Test continuously**: Run tests after each component
+5. **Document as you go**: Update README with setup instructions
+6. **Handle errors gracefully**: Every external call needs try-except
+7. **Log everything**: Structured logging for debugging
+8. **Think about recovery**: System should resume after any failure
+
+## Success Criteria
+
+The implementation is complete when:
+- ✅ All 4 phases from PRD are implemented
+- ✅ System runs for 7 days without manual intervention
+- ✅ All tests pass with >80% coverage
+- ✅ Documentation is complete
+- ✅ Health checks return green
+- ✅ Successfully generates and publishes LinkedIn posts
+- ✅ Approval workflow is functional
+- ✅ System recovers from failures automatically
