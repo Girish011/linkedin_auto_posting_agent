@@ -21,7 +21,7 @@
   - **Dependencies**: None
   - **Success Criteria**: Folder structure matches `.cursorrules` specification
 
-- [ ] 🔴 **Task 1.1.2**: Setup Python environment with Poetry
+- [x] 🟢 **Task 1.1.2**: Setup Python environment with Poetry
   - Install Poetry
   - Create `pyproject.toml` with dependencies:
     - langgraph>=0.0.40
@@ -45,7 +45,7 @@
   - **Dependencies**: Task 1.1.1
   - **Success Criteria**: `poetry install` runs successfully
 
-- [ ] 🔴 **Task 1.1.3**: Setup environment configuration
+- [x] 🟢 **Task 1.1.3**: Setup environment configuration
   - Create `.env.example` with all required variables
   - Create `src/config.py` using pydantic-settings
   - Implement environment-specific configs (dev, staging, prod)
