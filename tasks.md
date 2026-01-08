@@ -53,7 +53,7 @@
   - **Dependencies**: Task 1.1.2
   - **Success Criteria**: Config loads from environment variables
 
-- [ ] 🔴 **Task 1.1.4**: Setup Docker development environment
+- [x] 🟢 **Task 1.1.4**: Setup Docker development environment
   - Create `docker-compose.yml` with:
     - PostgreSQL service (port 5432)
     - Redis service (port 6379)
