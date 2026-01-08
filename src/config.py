@@ -97,6 +97,22 @@ class Settings(BaseSettings):
         default="INFO",
         description="Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)"
     )
+    log_dir: Optional[str] = Field(
+        default=None,
+        description="Directory for log files (None = stdout only)"
+    )
+    log_file: Optional[str] = Field(
+        default="app.log",
+        description="Name of log file"
+    )
+    log_max_bytes: int = Field(
+        default=10 * 1024 * 1024,  # 10MB
+        description="Maximum size of log file before rotation"
+    )
+    log_backup_count: int = Field(
+        default=5,
+        description="Number of backup log files to keep"
+    )
     api_host: str = Field(
         default="0.0.0.0",
         description="API server host"
